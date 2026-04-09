@@ -1,0 +1,1350 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mesh Mirror — SPB</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #21262d;
+      --accent: #58a6ff;
+      --accent2: #3fb950;
+      --warn: #d29922;
+      --danger: #f85149;
+      --relay: #bc8cff;
+      --text: #e6edf3;
+      --text-muted: #7d8590;
+      --mono: 'JetBrains Mono', monospace;
+      --sans: 'Inter', system-ui, sans-serif;
+      --radius: 8px;
+    }
+
+    html,
+    body {
+      height: 100%;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Шапка ── */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      position: fixed;
+      top: 0;
+      right: 0;
+      left: 0;
+      z-index: 100;
+    }
+
+    header h1 {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: .5px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--danger);
+      flex-shrink: 0;
+      transition: background .4s;
+    }
+
+    .dot.online {
+      background: var(--accent2);
+    }
+
+    .status-label {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .badge {
+      background: var(--border);
+      color: var(--text-muted);
+      font-size: 11px;
+      font-family: var(--mono);
+      padding: 2px 8px;
+      border-radius: 20px;
+      flex-shrink: 0;
+    }
+
+    .badge-viewers {
+      color: var(--accent2);
+      background: rgba(63, 185, 80, .14);
+    }
+
+    /* ── Переключатели каналов ── */
+    #channel-toggles {
+      display: flex;
+      gap: 6px;
+      margin-left: auto;
+    }
+
+    .ch-btn {
+      padding: 3px 10px;
+      border-radius: 20px;
+      border: 1px solid currentColor;
+      font-size: 11px;
+      font-family: var(--mono);
+      font-weight: 600;
+      cursor: pointer;
+      background: transparent;
+      transition: opacity .2s, background .2s;
+      user-select: none;
+    }
+
+    .ch-btn[data-on="true"] {
+      opacity: 1;
+    }
+
+    .ch-btn[data-on="false"] {
+      opacity: .3;
+    }
+
+    .ch-btn.lf {
+      color: var(--accent2);
+    }
+
+    .ch-btn.svc {
+      color: var(--warn);
+    }
+
+    .ch-btn[data-on="true"].lf {
+      background: rgba(63, 185, 80, .12);
+    }
+
+    .ch-btn[data-on="true"].svc {
+      background: rgba(210, 153, 34, .12);
+    }
+
+    /* ── Бейджик канала на сообщении ── */
+    .msg-channel {
+      font-size: 9px;
+      font-family: var(--mono);
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      letter-spacing: .04em;
+      flex-shrink: 0;
+      align-self: center;
+    }
+
+    .msg-channel.lf {
+      background: rgba(63, 185, 80, .15);
+      color: var(--accent2);
+    }
+
+    .msg-channel.svc {
+      background: rgba(210, 153, 34, .15);
+      color: var(--warn);
+    }
+
+    /* ── Список сообщений ── */
+    #chat {
+      flex: 1;
+      overflow-y: unset;
+      padding: 12px 16px;
+      padding-top: 57px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    @media (min-width: 768px) {
+      #chat {
+        width: 60%;
+        margin: 0 auto;
+      }
+    }
+
+    .msg {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 8px 12px;
+      border-radius: var(--radius);
+      transition: background .15s;
+    }
+
+    .msg:hover {
+      background: var(--surface);
+    }
+
+    /* ── Ряд 1: имя ноды + кто принял ── */
+    .msg-row-top {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      min-width: 0;
+      justify-content: space-between;
+    }
+
+    .msg-sender {
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      color: var(--accent);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    .msg-sender:hover {
+      text-decoration: underline;
+    }
+
+    .msg-top-right {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .msg-to {
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .msg-relays {
+      font-size: 11px;
+      color: var(--relay);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .msg-relays:hover {
+      text-decoration: underline;
+    }
+
+    /* ── Ряд 2: мета (фикс.) + контент ── */
+    .msg-row-bottom {
+      display: grid;
+      grid-template-columns: 55px 1fr;
+      gap: 0 12px;
+      align-items: start;
+    }
+
+    .msg-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      align-items: flex-end;
+      padding-top: 1px;
+    }
+
+    .msg-time {
+      font-size: 11px;
+      font-family: var(--mono);
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .msg-snr {
+      font-size: 11px;
+      font-family: var(--mono);
+      white-space: nowrap;
+    }
+
+    .msg-content {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .msg-reply {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+      margin-top: 2px;
+      padding: 4px 8px;
+      border-left: 2px solid var(--accent);
+      background: rgba(88, 166, 255, .06);
+      border-radius: 0 4px 4px 0;
+      font-size: 12px;
+      color: var(--text-muted);
+      max-width: 100%;
+      overflow: hidden;
+    }
+
+    .msg-reply-name {
+      color: var(--accent);
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .msg-reply-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    .msg-text {
+      display: block;
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.55;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+
+    /* ── Попап ноды ── */
+    #popup {
+      display: none;
+      position: fixed;
+      z-index: 300;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      min-width: 240px;
+      max-width: 320px;
+      max-height: 70vh;
+      overflow-y: auto;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, .5);
+      font-size: 13px;
+    }
+
+    #popup.visible {
+      display: block;
+    }
+
+    #popup-close {
+      position: absolute;
+      top: 8px;
+      right: 10px;
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 16px;
+    }
+
+    #popup-close:hover {
+      color: var(--text);
+    }
+
+    #popup h3 {
+      font-size: 14px;
+      margin-bottom: 10px;
+      padding-right: 20px;
+      color: var(--accent);
+    }
+
+    .popup-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 3px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .popup-row:last-child {
+      border-bottom: none;
+    }
+
+    .popup-key {
+      color: var(--text-muted);
+    }
+
+    .popup-val {
+      font-family: var(--mono);
+      font-size: 12px;
+      text-align: right;
+    }
+
+    .popup-val.coords {
+      color: var(--accent);
+      cursor: pointer;
+      text-decoration: underline dotted;
+    }
+
+    .popup-loader {
+      color: var(--text-muted);
+      text-align: center;
+      padding: 8px 0;
+    }
+
+    /* ── Модал карты ── */
+    #map-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 400;
+      background: rgba(0, 0, 0, .7);
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+
+    #map-modal.visible {
+      display: flex;
+    }
+
+    #map-container {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      width: min(820px, 96vw);
+      /* Явная высота — обязательна чтобы flex-дети знали свои размеры на iOS */
+      height: min(540px, 85vh);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    #map-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    #map-header-main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    #map-title {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: var(--text-muted);
+    }
+
+    #map-relay-sender {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--accent);
+      line-height: 1.25;
+      word-break: break-word;
+    }
+
+    #map-relay-text {
+      font-size: 13px;
+      font-weight: 400;
+      color: var(--text);
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 4.5em;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      line-clamp: 3;
+      -webkit-box-orient: vertical;
+    }
+
+    #map-close {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 18px;
+    }
+
+    #map-close:hover {
+      color: var(--text);
+    }
+
+    #map-body {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      /* без этого flex-item не сжимается на iOS */
+      overflow: hidden;
+    }
+
+    #relay-sidebar {
+      width: 200px;
+      flex-shrink: 0;
+      border-right: 1px solid var(--border);
+      overflow-y: auto;
+      padding: 8px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .relay-section-title {
+      padding: 4px 12px 2px;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .relay-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      cursor: pointer;
+      border-radius: 4px;
+      margin: 0 4px;
+      transition: background .12s;
+    }
+
+    .relay-item:hover {
+      background: rgba(255, 255, 255, .07);
+    }
+
+    .relay-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .relay-dot.sender {
+      background: #58a6ff;
+    }
+
+    .relay-dot.relay {
+      background: #bc8cff;
+    }
+
+    .relay-item-info {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .relay-item-name {
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .relay-item-meta {
+      display: flex;
+      gap: 6px;
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    .relay-packet-hops {
+      font-size: 10px;
+      line-height: 1.35;
+      color: var(--text-muted);
+      padding: 4px 12px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    #map {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    /* ── Пустое состояние ── */
+    #empty {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+      font-size: 13px;
+      gap: 8px;
+    }
+
+    /* ── Infinite scroll sentinel ── */
+    #load-more-sentinel {
+      min-height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      color: var(--text-muted);
+      letter-spacing: .04em;
+    }
+
+    @media (max-width: 500px) {
+      .msg {
+        grid-template-columns: 62px 1fr;
+        gap: 4px 8px;
+        padding: 5px 6px;
+      }
+
+      header h1 {
+        font-size: 14px;
+      }
+
+      #map-container {
+        height: min(480px, 85vh);
+      }
+
+      #map-body {
+        flex-direction: column;
+      }
+
+      #relay-sidebar {
+        width: 100%;
+        max-height: 120px;
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        flex-direction: row;
+        flex-wrap: wrap;
+        padding: 4px;
+        gap: 2px;
+      }
+
+      .relay-section-title {
+        display: none;
+      }
+
+      .relay-item {
+        padding: 3px 8px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <header>
+    <div class="dot" id="dot"></div>
+    <h1>Mesh Mirror</h1>
+    <span class="status-label" id="status-label">подключение…</span>
+    <div id="channel-toggles">
+      <button class="ch-btn lf" data-channel="LongFast" data-on="true">LF</button>
+      <button class="ch-btn svc" data-channel="Services" data-on="true">SVC</button>
+    </div>
+    <span class="badge badge-viewers" id="viewer-badge" title="Вкладок с открытым чатом (WebSocket)">…</span>
+    <span class="badge" id="count-badge">0 сообщений</span>
+  </header>
+
+  <div id="empty"><span>⏳</span><span>Ожидаем сообщения…</span></div>
+  <div id="chat" style="display:none">
+    <div id="load-more-sentinel"></div>
+  </div>
+
+  <!-- Попап ноды -->
+  <div id="popup">
+    <button id="popup-close" aria-label="Закрыть">×</button>
+    <h3 id="popup-title"></h3>
+    <div id="popup-content"></div>
+  </div>
+
+  <!-- Модал карты ретрансляторов -->
+  <div id="map-modal" role="dialog" aria-modal="true">
+    <div id="map-container">
+      <div id="map-header">
+        <div id="map-header-main">
+          <span id="map-title">Ретрансляторы</span>
+          <span id="map-relay-sender"></span>
+          <span id="map-relay-text"></span>
+        </div>
+        <button id="map-close" aria-label="Закрыть">×</button>
+      </div>
+      <div id="map-body">
+        <div id="relay-sidebar"></div>
+        <div id="map"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      // ── Утилиты ──────────────────────────────────────────────────────────────
+      function el(tag, cls) {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        return e;
+      }
+      function txt(node, str) { node.textContent = str; return node; }
+
+      function fmtTime(iso) {
+        if (!iso) return '—';
+        const d = new Date(iso.endsWith('Z') ? iso : iso + 'Z');
+        return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      }
+
+      function snrStyle(snr) {
+        if (snr == null) return '';
+        if (snr >= 5) return 'color:var(--accent2)';
+        if (snr >= 0) return 'color:var(--warn)';
+        return 'color:var(--danger)';
+      }
+
+      // ── Рендер сообщения ─────────────────────────────────────────────────────
+      function renderMessage(m) {
+        const row = el('div', 'msg');
+        row.dataset.id = m.id;
+        row.dataset.channel = m.channel || '';
+
+        // ── Ряд 1: имя ноды + кто принял ────────────────────────────────────────
+        const rowTop = el('div', 'msg-row-top');
+
+        const sender = el('span', 'msg-sender');
+        sender.textContent = m.from_name || m.from_id;
+        sender.title = m.from_id;
+        sender.addEventListener('click', (e) => {
+          e.stopPropagation();
+          showNodePopup(m.from_id, m.from_name, e.currentTarget);
+        });
+        rowTop.appendChild(sender);
+
+        const topRight = el('div', 'msg-top-right');
+
+        // Бейджик канала — всегда первый в блоке
+        if (m.channel && CH_INFO[m.channel]) {
+          const chEl = el('span', 'msg-channel ' + CH_INFO[m.channel].css);
+          chEl.textContent = CH_INFO[m.channel].label;
+          topRight.appendChild(chEl);
+        }
+
+        if (m.to_id && m.to_id !== '^all') {
+          const toEl = el('span', 'msg-to');
+          toEl.textContent = '→ ' + (m.to_name || m.to_id);
+          topRight.appendChild(toEl);
+        }
+
+        if (m.relay_count > 0) {
+          const relEl = el('span', 'msg-relays');
+          const extra = m.relay_count - 1;
+          relEl.textContent = extra > 0
+            ? `(приняли: ${m.first_relay_name}+${extra})`
+            : `(принял: ${m.first_relay_name})`;
+          relEl.title = 'Показать на карте';
+          relEl.addEventListener('click', (e) => {
+            e.stopPropagation();
+            showRelayMap(m.id, m.from_name || m.from_id);
+          });
+          topRight.appendChild(relEl);
+        }
+
+        rowTop.appendChild(topRight);
+        row.appendChild(rowTop);
+
+        // ── Ряд 2: мета (время+SNR) + контент ───────────────────────────────────
+        const rowBottom = el('div', 'msg-row-bottom');
+
+        const meta = el('div', 'msg-meta');
+        const timeEl = el('span', 'msg-time');
+        timeEl.textContent = fmtTime(m.received_at);
+        meta.appendChild(timeEl);
+        if (m.snr != null) {
+          const snrEl = el('span', 'msg-snr');
+          snrEl.textContent = m.snr.toFixed(1) + ' dB';
+          snrEl.setAttribute('style', snrStyle(m.snr));
+          meta.appendChild(snrEl);
+        }
+        rowBottom.appendChild(meta);
+
+        const content = el('div', 'msg-content');
+
+        if (m.reply_to_packet_id) {
+          const replyEl = el('div', 'msg-reply');
+          replyEl.appendChild(document.createTextNode('↩ '));
+          if (m.reply_to_name) {
+            const nameEl = el('span', 'msg-reply-name');
+            nameEl.textContent = m.reply_to_name + ':';
+            replyEl.appendChild(nameEl);
+          }
+          const quoteTxt = el('span', 'msg-reply-text');
+          quoteTxt.textContent = m.reply_to_text || '…';
+          replyEl.appendChild(quoteTxt);
+          content.appendChild(replyEl);
+        }
+
+        const textEl = el('span', 'msg-text');
+        textEl.textContent = m.text;
+        content.appendChild(textEl);
+
+        rowBottom.appendChild(content);
+        row.appendChild(rowBottom);
+
+        return row;
+      }
+
+      // ── Чат ──────────────────────────────────────────────────────────────────
+      const chatEl = document.getElementById('chat');
+      const emptyEl = document.getElementById('empty');
+      const badgeEl = document.getElementById('count-badge');
+      const viewerBadgeEl = document.getElementById('viewer-badge');
+      const sentinelEl = document.getElementById('load-more-sentinel');
+
+      const LIMIT = 100;
+
+      // ── Фильтр каналов ───────────────────────────────────────────────────────
+      const CH_STORE_KEY = 'mesh_enabled_channels';
+      const CH_INFO = {
+        'LongFast': { css: 'lf', label: 'LF' },
+        'Services': { css: 'svc', label: 'SVC' },
+      };
+
+      // Загружаем состояние из localStorage; по умолчанию оба включены
+      let enabledChannels = new Set(
+        JSON.parse(localStorage.getItem(CH_STORE_KEY) || '["LongFast","Services"]')
+      );
+
+      function isChannelVisible(ch) {
+        // Сообщения без канала (старые) всегда видны
+        if (!ch) return true;
+        // Известные каналы — смотрим переключатель
+        if (CH_INFO[ch]) return enabledChannels.has(ch);
+        // Неизвестный канал — показываем
+        return true;
+      }
+
+      function applyChannelFilter() {
+        rendered.forEach((domEl) => {
+          const ch = domEl.dataset.channel || null;
+          const hide = !isChannelVisible(ch);
+          domEl.style.display = hide ? 'none' : '';
+        });
+        updateBadge();
+      }
+
+      // Инициализация кнопок и обработчики кликов
+      document.querySelectorAll('.ch-btn[data-channel]').forEach(btn => {
+        const ch = btn.dataset.channel;
+        const on = enabledChannels.has(ch);
+        btn.dataset.on = on;
+
+        btn.addEventListener('click', () => {
+          if (enabledChannels.has(ch)) {
+            enabledChannels.delete(ch);
+            btn.dataset.on = 'false';
+          } else {
+            enabledChannels.add(ch);
+            btn.dataset.on = 'true';
+          }
+          localStorage.setItem(CH_STORE_KEY, JSON.stringify([...enabledChannels]));
+          applyChannelFilter();
+        });
+      });
+
+      let rendered = new Map(); // id → DOM row
+      let oldestId = Infinity;  // минимальный id среди отрисованных
+      let isLoadingMore = false;
+      let hasMore = true;      // есть ли более старые сообщения
+
+      // ── Scroll helpers ────────────────────────────────────────────────────────
+      function isNearBottom() {
+        const el = document.documentElement;
+        return el.scrollHeight - el.scrollTop - el.clientHeight < 150;
+      }
+
+      function scrollToBottom(instant) {
+        window.scrollTo({
+          top: document.documentElement.scrollHeight,
+          behavior: instant ? 'instant' : 'smooth',
+        });
+      }
+
+      // ── Обновление счётчика ретрансляторов ───────────────────────────────────
+      function updateRelayCount(existing, m) {
+        if (m.relay_count <= 0) return;
+        const extra = m.relay_count - 1;
+        const label = extra > 0
+          ? `(приняли: ${m.first_relay_name}+${extra})`
+          : `(принял: ${m.first_relay_name})`;
+        const relEl = existing.querySelector('.msg-relays');
+        if (relEl) {
+          relEl.textContent = label;
+        } else {
+          const hdr = existing.querySelector('.msg-top-right');
+          const newRel = el('span', 'msg-relays');
+          newRel.textContent = label;
+          newRel.title = 'Показать на карте';
+          newRel.addEventListener('click', (e) => {
+            e.stopPropagation();
+            showRelayMap(m.id, m.from_name || m.from_id);
+          });
+          hdr.appendChild(newRel);
+        }
+      }
+
+      // ── Добавить новые сообщения в конец ─────────────────────────────────────
+      function appendMessages(messages) {
+        let added = false;
+        messages.forEach(m => {
+          if (rendered.has(m.id)) {
+            updateRelayCount(rendered.get(m.id), m);
+            return;
+          }
+          const row = renderMessage(m);
+          rendered.set(m.id, row);
+          if (m.id < oldestId) oldestId = m.id;
+          if (!isChannelVisible(m.channel || null)) row.style.display = 'none';
+          chatEl.appendChild(row);
+          added = true;
+        });
+        return added;
+      }
+
+      // ── Добавить старые сообщения в начало (с сохранением позиции) ────────────
+      async function prependMessages(messages) {
+        if (!messages.length) return;
+        const prevH = document.documentElement.scrollHeight;
+        const prevTop = window.scrollY;
+
+        const fragment = document.createDocumentFragment();
+        messages.forEach(m => {
+          if (rendered.has(m.id)) return;
+          const row = renderMessage(m);
+          rendered.set(m.id, row);
+          if (m.id < oldestId) oldestId = m.id;
+          if (!isChannelVisible(m.channel || null)) row.style.display = 'none';
+          fragment.appendChild(row);
+        });
+        // Вставляем после сентинела, перед текущими сообщениями
+        sentinelEl.after(fragment);
+
+        // Восстанавливаем позицию скролла — контент сдвинулся вниз на разницу высот
+        await new Promise(r => requestAnimationFrame(r));
+        window.scrollTo(0, prevTop + document.documentElement.scrollHeight - prevH);
+      }
+
+      function updateBadge() {
+        let visible = 0;
+        rendered.forEach((domEl) => { if (domEl.style.display !== 'none') visible++; });
+        badgeEl.textContent = visible + ' сообщений';
+      }
+
+      function showChat() {
+        emptyEl.style.display = 'none';
+        chatEl.style.display = 'flex';
+      }
+
+      // ── Начальная загрузка ────────────────────────────────────────────────────
+      async function initialLoad() {
+        try {
+          const data = await fetch('/api/chat?limit=' + LIMIT).then(r => r.json());
+          if (!Array.isArray(data) || data.length === 0) return;
+          showChat();
+          appendMessages(data);
+          updateBadge();
+          hasMore = data.length >= LIMIT;
+          if (!hasMore) sentinelEl.textContent = '— начало истории —';
+          // Мгновенный скролл вниз при первой загрузке
+          scrollToBottom(true);
+        } catch (_) { }
+      }
+
+      // ── Загрузка старых сообщений при скролле вверх ───────────────────────────
+      async function loadOlderMessages() {
+        if (isLoadingMore || !hasMore || oldestId === Infinity) return;
+        isLoadingMore = true;
+        sentinelEl.textContent = '⏳ загрузка…';
+        try {
+          const data = await fetch(`/api/chat?limit=${LIMIT}&before_id=${oldestId}`).then(r => r.json());
+          if (!Array.isArray(data) || data.length === 0) {
+            hasMore = false;
+            sentinelEl.textContent = '— начало истории —';
+            return;
+          }
+          await prependMessages(data);
+          updateBadge();
+          hasMore = data.length >= LIMIT;
+          sentinelEl.textContent = hasMore ? '' : '— начало истории —';
+        } catch (_) {
+          sentinelEl.textContent = '';
+        } finally {
+          isLoadingMore = false;
+        }
+      }
+
+      // IntersectionObserver — срабатывает когда сентинел виден (скролл наверх)
+      new IntersectionObserver(
+        (entries) => { if (entries[0].isIntersecting) loadOlderMessages(); },
+        { rootMargin: '200px 0px 0px 0px' }
+      ).observe(sentinelEl);
+
+      // ── WS push: новые сообщения + обновление ретрансляторов ─────────────────
+      function handleChatUpdate(messages) {
+        if (!messages || messages.length === 0) return;
+        showChat();
+        const wasAtBottom = isNearBottom();
+        const added = appendMessages(messages);
+        updateBadge();
+        if (added && wasAtBottom) {
+          requestAnimationFrame(() => scrollToBottom(false));
+        }
+      }
+
+      function setViewerCount(n) {
+        if (!viewerBadgeEl) return;
+        const c = Number(n);
+        viewerBadgeEl.textContent = Number.isFinite(c) ? (c + ' онлайн') : '…';
+      }
+
+      // ── WebSocket ─────────────────────────────────────────────────────────────
+      const dotEl = document.getElementById('dot');
+      const statusLabelEl = document.getElementById('status-label');
+      let reconnectDelay = 1000;
+
+      function connect() {
+        const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+        const ws = new WebSocket(proto + '://' + location.host + '/ws');
+
+        ws.onopen = () => {
+          dotEl.classList.add('online');
+          statusLabelEl.textContent = 'подключено';
+          reconnectDelay = 1000;
+          fetch('/api/stats')
+            .then((r) => r.json())
+            .then((d) => setViewerCount(d.ws_clients))
+            .catch(() => { });
+        };
+
+        ws.onmessage = (e) => {
+          try {
+            const msg = JSON.parse(e.data);
+            if (msg.type === 'viewer_count') {
+              setViewerCount(msg.count);
+              return;
+            }
+            if (msg.type === 'chat_update') handleChatUpdate(msg.messages);
+          } catch (_) { }
+        };
+
+        ws.onclose = () => {
+          dotEl.classList.remove('online');
+          statusLabelEl.textContent = 'переподключение…';
+          if (viewerBadgeEl) viewerBadgeEl.textContent = '…';
+          setTimeout(connect, reconnectDelay);
+          reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+        };
+
+        ws.onerror = () => ws.close();
+      }
+
+      initialLoad().then(() => { tryOpenRelayMapFromUrl(); });
+      connect();
+
+      // ── Попап ноды ────────────────────────────────────────────────────────────
+      const popup = document.getElementById('popup');
+      const popupTitle = document.getElementById('popup-title');
+      const popupContent = document.getElementById('popup-content');
+      document.getElementById('popup-close').addEventListener('click', () => popup.classList.remove('visible'));
+      document.addEventListener('click', (e) => {
+        if (!popup.contains(e.target) && !document.getElementById('map-modal').contains(e.target)) {
+          popup.classList.remove('visible');
+        }
+      });
+
+      function positionPopup(anchor) {
+        const rect = anchor.getBoundingClientRect();
+        const popupW = 320;
+        const spaceBelow = window.innerHeight - rect.bottom - 8;
+        const spaceAbove = rect.top - 8;
+
+        // Горизонталь: прижимаем к правому краю если не влезает
+        let left = rect.left;
+        if (left + popupW > window.innerWidth) left = window.innerWidth - popupW - 8;
+        popup.style.left = Math.max(8, left) + 'px';
+
+        // Вертикаль: открываем вниз если есть место, иначе вверх
+        if (spaceBelow >= 180 || spaceBelow >= spaceAbove) {
+          popup.style.top = (rect.bottom + 4) + 'px';
+          popup.style.bottom = 'auto';
+        } else {
+          // bottom = расстояние от нижнего края вьюпорта до верха якоря
+          popup.style.bottom = (window.innerHeight - rect.top + 4) + 'px';
+          popup.style.top = 'auto';
+        }
+      }
+
+      function popupRow(key, value, isCoords, lat, lon) {
+        const row = el('div', 'popup-row');
+        const k = el('span', 'popup-key'); k.textContent = key;
+        const v = el('span', isCoords ? 'popup-val coords' : 'popup-val');
+        v.textContent = value;
+        if (isCoords && lat != null && lon != null) {
+          v.title = 'Открыть на карте';
+          v.addEventListener('click', (e) => {
+            e.stopPropagation();
+            window.open('https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lon + '&zoom=15', '_blank', 'noopener,noreferrer');
+          });
+        }
+        row.appendChild(k); row.appendChild(v);
+        return row;
+      }
+
+      async function showNodePopup(nodeId, nodeName, anchor) {
+        popupTitle.textContent = nodeName || nodeId;
+        popupContent.innerHTML = '';
+        const loader = el('div', 'popup-loader'); loader.textContent = 'загрузка…';
+        popupContent.appendChild(loader);
+        positionPopup(anchor);
+        popup.classList.add('visible');
+
+        try {
+          const r = await fetch('/api/nodes/' + encodeURIComponent(nodeId));
+          const d = await r.json();
+          popupContent.innerHTML = '';
+          if (d.error) { const e = el('div', 'popup-loader'); e.textContent = 'Нода не найдена'; popupContent.appendChild(e); return; }
+
+          if (d.long_name) popupContent.appendChild(popupRow('Имя', d.long_name));
+          if (d.short_name) popupContent.appendChild(popupRow('Аббрев.', d.short_name));
+          popupContent.appendChild(popupRow('Node ID', nodeId));
+          if (d.city) popupContent.appendChild(popupRow('Город', d.city));
+          if (d.last_lat != null && d.last_lon != null) {
+            popupContent.appendChild(popupRow('Координаты', d.last_lat.toFixed(5) + ', ' + d.last_lon.toFixed(5), true, d.last_lat, d.last_lon));
+            if (d.last_alt != null) popupContent.appendChild(popupRow('Высота', d.last_alt + ' м'));
+          }
+          if (d.battery_level != null) popupContent.appendChild(popupRow('Батарея', d.battery_level + '%'));
+          if (d.voltage > 0) popupContent.appendChild(popupRow('Напряжение', d.voltage.toFixed(2) + ' В'));
+          if (d.channel_utilization != null) popupContent.appendChild(popupRow('Загр. канала', d.channel_utilization.toFixed(1) + '%'));
+          if (d.air_util_tx != null) popupContent.appendChild(popupRow('Air util TX', d.air_util_tx.toFixed(1) + '%'));
+          if (d.last_snr != null) popupContent.appendChild(popupRow('Последний SNR', d.last_snr.toFixed(1) + ' dB'));
+          if (d.last_seen_at) popupContent.appendChild(popupRow('Последний раз', fmtTime(d.last_seen_at)));
+        } catch (_) {
+          popupContent.innerHTML = '';
+          const e = el('div', 'popup-loader'); e.textContent = 'Ошибка загрузки';
+          popupContent.appendChild(e);
+        }
+      }
+
+      // ── Карта ретрансляторов ──────────────────────────────────────────────────
+      const mapModal = document.getElementById('map-modal');
+      const mapTitleEl = document.getElementById('map-title');
+      const mapRelaySenderEl = document.getElementById('map-relay-sender');
+      const mapRelayTextEl = document.getElementById('map-relay-text');
+      document.getElementById('map-close').addEventListener('click', closeMap);
+      mapModal.addEventListener('click', (e) => { if (e.target === mapModal) closeMap(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMap(); });
+
+      let leafletMap = null;
+      let leafletInit = false;
+
+      const RELAY_MAP_Q = 'relay_map';
+
+      function clearRelayMapParamFromUrl() {
+        try {
+          const u = new URL(window.location.href);
+          if (!u.searchParams.has(RELAY_MAP_Q)) return;
+          u.searchParams.delete(RELAY_MAP_Q);
+          const q = u.searchParams.toString();
+          window.history.replaceState({}, '', u.pathname + (q ? '?' + q : '') + u.hash);
+        } catch (_) { }
+      }
+
+      function closeMap() {
+        mapModal.classList.remove('visible');
+        clearRelayMapParamFromUrl();
+      }
+
+      const relaySidebar = document.getElementById('relay-sidebar');
+
+      function buildSidebarItem(dotClass, name, nodeId, snr, marker) {
+        const item = el('div', 'relay-item');
+        const dot = el('span', 'relay-dot ' + dotClass);
+        const info = el('div', 'relay-item-info');
+        const nameEl = el('span', 'relay-item-name');
+        nameEl.textContent = name;
+        item.title = nodeId || '';
+        info.appendChild(nameEl);
+        if (snr != null) {
+          const metaEl = el('div', 'relay-item-meta');
+          const snrEl = el('span', 'relay-item-snr');
+          snrEl.textContent = snr.toFixed(1) + ' dB';
+          metaEl.appendChild(snrEl);
+          info.appendChild(metaEl);
+        }
+        item.appendChild(dot);
+        item.appendChild(info);
+        // Клик — центрируем карту на маркере
+        if (marker) {
+          item.addEventListener('click', () => {
+            marker.openPopup();
+            leafletMap.setView(marker.getLatLng(), Math.max(leafletMap.getZoom(), 13));
+          });
+        } else {
+          item.style.cursor = 'default';
+          item.style.opacity = '.5';
+        }
+        return item;
+      }
+
+      // Ждём двух кадров — iOS Safari успевает завершить layout перед инитом Leaflet
+      function waitFrames(n) {
+        return new Promise(resolve => {
+          function tick(count) {
+            if (count <= 0) { resolve(); return; }
+            requestAnimationFrame(() => tick(count - 1));
+          }
+          tick(n);
+        });
+      }
+
+      async function showRelayMap(msgId, fallbackName) {
+        mapTitleEl.textContent = 'Ретрансляторы';
+        mapRelaySenderEl.textContent = '';
+        mapRelayTextEl.textContent = '';
+        relaySidebar.innerHTML = '';
+        mapModal.classList.add('visible');
+
+        // Ждём пока браузер отрисует flex-контейнер (критично для iOS Safari)
+        await waitFrames(2);
+
+        if (!leafletInit) {
+          leafletMap = L.map('map', { tap: false }); // tap: false — фикс кликов на iOS
+          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors',
+            maxZoom: 18
+          }).addTo(leafletMap);
+          leafletInit = true;
+        } else {
+          leafletMap.eachLayer(layer => {
+            if (layer instanceof L.CircleMarker) layer.remove();
+          });
+          leafletMap.invalidateSize();
+        }
+
+        try {
+          const r = await fetch('/api/messages/' + msgId + '/relays');
+          const data = await r.json();
+          const sender = data.sender || {};
+          const relays = data.relays || [];
+          const msgRow = data.message || null;
+
+          const who = (msgRow && (msgRow.from_name || msgRow.from_id))
+            || sender.name || sender.id || fallbackName || '';
+          mapRelaySenderEl.textContent = who ? ('От: ' + who) : '';
+          const bodyTxt = (msgRow && msgRow.text) ? msgRow.text : '';
+          mapRelayTextEl.textContent = bodyTxt;
+          mapRelayTextEl.title = bodyTxt.length > 120 ? bodyTxt : '';
+
+          const points = [];
+
+          // ── Сайдбар: секция отправителя ──────────────────────────────────────
+          const senderTitle = el('div', 'relay-section-title');
+          senderTitle.textContent = 'Отправитель';
+          relaySidebar.appendChild(senderTitle);
+
+          let senderMarker = null;
+          if (sender.lat != null && sender.lon != null) {
+            points.push([sender.lat, sender.lon]);
+            senderMarker = L.circleMarker([sender.lat, sender.lon], {
+              radius: 9, color: '#58a6ff', fillColor: '#58a6ff', fillOpacity: .85, weight: 2
+            }).addTo(leafletMap)
+              .bindPopup('<b>' + escHtml(sender.name || sender.id || '?') + '</b><br><small>' + escHtml(sender.id || '') + '</small>');
+          }
+          relaySidebar.appendChild(
+            buildSidebarItem('sender', sender.name || sender.id || '?', sender.id, null, senderMarker)
+          );
+
+          // Хопы — данные заголовка одного пакета, не «по каждой ноде»; показываем один раз
+          let packetHops = null;
+          for (let i = 0; i < relays.length; i++) {
+            if (relays[i].hops != null) { packetHops = relays[i].hops; break; }
+          }
+          if (packetHops != null) {
+            const hopLine = el('div', 'relay-packet-hops');
+            const h = packetHops;
+            const hopWord = h === 1 ? 'хоп' : h >= 2 && h <= 4 ? 'хопа' : 'хопов';
+            hopLine.textContent = 'Заголовок пакета (hop_start − hop_limit): пройдено ' + h + ' ' + hopWord;
+            relaySidebar.appendChild(hopLine);
+          }
+
+          // ── Сайдбар: секция ретрансляторов ───────────────────────────────────
+          if (relays.length > 0) {
+            const relTitle = el('div', 'relay-section-title');
+            relTitle.textContent = 'Приняли (' + relays.length + ')';
+            relaySidebar.appendChild(relTitle);
+          }
+
+          relays.forEach(rel => {
+            let relMarker = null;
+            if (rel.lat != null && rel.lon != null) {
+              points.push([rel.lat, rel.lon]);
+              const snrStr = rel.snr != null ? '<br>SNR: ' + rel.snr.toFixed(1) + ' dB' : '';
+              relMarker = L.circleMarker([rel.lat, rel.lon], {
+                radius: 7, color: '#bc8cff', fillColor: '#bc8cff', fillOpacity: .8, weight: 2
+              }).addTo(leafletMap)
+                .bindPopup('<b>' + escHtml(rel.name || rel.gateway_id) + '</b><br><small>' + escHtml(rel.gateway_id) + '</small>' + snrStr);
+            }
+            relaySidebar.appendChild(
+              buildSidebarItem('relay', rel.name || rel.gateway_id, rel.gateway_id, rel.snr, relMarker)
+            );
+          });
+
+          if (points.length === 0) {
+            leafletMap.setView([59.95, 30.32], 10);
+          } else if (points.length === 1) {
+            leafletMap.setView(points[0], 13);
+          } else {
+            leafletMap.fitBounds(L.latLngBounds(points), { padding: [40, 40] });
+          }
+
+          // invalidateSize в нескольких таймаутах — страховка для медленных устройств
+          setTimeout(() => leafletMap.invalidateSize(), 100);
+          setTimeout(() => leafletMap.invalidateSize(), 400);
+        } catch (_) { }
+      }
+
+      /** Открыть карту ретрансляторов по ссылке ?relay_map=<id> (модалка поверх чата). */
+      function tryOpenRelayMapFromUrl() {
+        let mid = null;
+        try {
+          const v = new URLSearchParams(window.location.search).get(RELAY_MAP_Q);
+          if (v != null && v !== '') {
+            const n = parseInt(v, 10);
+            if (Number.isFinite(n) && n > 0) mid = n;
+          }
+        } catch (_) { }
+        if (mid != null) showRelayMap(mid, '');
+      }
+
+      function escHtml(s) {
+        return String(s)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+    })();
+  </script>
+</body>
+
+</html>

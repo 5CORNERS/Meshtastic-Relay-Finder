@@ -1,0 +1,5 @@
+{
+  "name": "Relay Finder",
+  "description": "Connects to a Meshtastic node via USB or WiFi to identify the relaying node's ID byte from logs.",
+  "requestFramePermissions": ["serial", "bluetooth"]
+}

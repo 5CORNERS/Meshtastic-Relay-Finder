@@ -1,0 +1,5 @@
+# Force all images to be treated as binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
